@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>生日快樂！我們的旅團冒險地圖</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root {
+            --jp-color: #ffafbd;
+            --busan-color: #2193b0;
+            --seoul-color: #6dd5ed;
+            --hotel-color: #ffb347;
+        }
+        
+        /* 響應式佈局 */
+        body, html { 
+            margin: 0; padding: 0; height: 100%; width: 100%;
+            display: flex; flex-direction: column;
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; 
+            overflow: hidden;
+            background-color: #f9f9f9;
+        }
+        
+        .header-ui {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 12px 0;
+            z-index: 1000;
+            flex-shrink: 0;
+        }
+        
+        .title-box h1 { 
+            margin: 0 0 10px 0; 
+            font-size: clamp(1.1rem, 5vw, 1.4rem); 
+            color: #d63384; 
+            text-align: center;
+            font-weight: bold;
+        }
+        
+        .nav-btns { 
+            display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; 
+            padding: 0 15px;
+        }
+        
+        button.nav-main {
+            padding: 8px 16px; border: none; border-radius: 25px; cursor: pointer;
+            font-weight: bold; transition: 0.3s; color: white; 
+            font-size: clamp(0.8rem, 3.5vw, 0.95rem);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        #btn-jp { background: linear-gradient(to right, #ffafbd, #ffc3a0); }
+        #btn-busan { background: linear-gradient(to right, #2193b0, #373b44); }
+        #btn-seoul { background: linear-gradient(to right, #4facfe, #00f2fe); }
+        button.nav-main:hover { transform: translateY(-2px); filter: brightness(1.05); }
+        button.nav-main:active { transform: translateY(0); }
+
+        #map { flex-grow: 1; width: 100%; z-index: 1; }
+
+        .hotel-marker {
+            background-color: var(--hotel-color);
+            border: 2px solid white; border-radius: 50%;
+            box-shadow: 0 0 5px rgba(0,0,0,0.3);
+            display: flex; justify-content: center; align-items: center;
+            color: white; font-size: 14px;
+        }
+
+        /* 彈窗樣式 */
+        .custom-popup .leaflet-popup-content-wrapper { 
+            border-radius: 15px; padding: 8px; 
+            width: clamp(240px, 75vw, 300px); 
+        }
+        .custom-popup h3 { color: #d63384; margin: 0 0 5px 0; font-size: 1.1rem; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        .custom-popup p { font-size: 0.9rem; color: #555; margin: 8px 0; line-height: 1.5; }
+
+        .photo-container {
+            position: relative; width: 100%; aspect-ratio: 5 / 4;
+            overflow: hidden; border-radius: 10px; background: #eee;
+            border: 1px solid #ddd;
+        }
+        .photo-container img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.3s; }
+
+        .slide-btn {
+            position: absolute; top: 50%; transform: translateY(-50%);
+            background: rgba(255,255,255,0.85); color: #d63384;
+            border: none; width: 34px; height: 34px; border-radius: 50%;
+            cursor: pointer; font-weight: bold; font-size: 20px;
+            display: flex; align-items: center; justify-content: center;
+            z-index: 10; box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .prev { left: 8px; }
+        .next { right: 8px; }
+
+        .footer-note {
+            position: absolute; bottom: 10px; left: 10px; z-index: 1000;
+            font-size: 11px; color: #666; background: rgba(255,255,255,0.8); 
+            padding: 4px 10px; border-radius: 12px; pointer-events: none;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        @media (max-width: 480px) {
+            .header-ui { padding: 8px 0; }
+            .nav-btns { gap: 6px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header-ui">
+        <div class="title-box">
+            <h1>🎂 彥蓁蓁 Happy Birthday!</h1>
+        </div>
+        <div class="nav-btns">
+            <button id="btn-jp" class="nav-main">🇯🇵 西日本</button>
+            <button id="btn-busan" class="nav-main">🇰🇷 釜山</button>
+            <button id="btn-seoul" class="nav-main">🇰🇷 首爾</button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+    <div class="footer-note">彥蓁蓁寶貝21歲生日快樂！✨</div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const isMobile = window.innerWidth < 768;
+        const map = L.map('map', { zoomSnap: 0.5 }).setView([35.1, 135.0], isMobile ? 7 : 8);
+        
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+        const locations = [
+            // === 日本部分 (2024) ===
+            { area: 'jp', type: 'hotel', name: '🏨 利蓓薾酒店', coords: [34.6617, 135.4452], imgs: ['jp_hotel_1.jpg', 'jp_hotel_2.jpg', 'jp_hotel_3.jpg'], text: '意料之外超棒的飯店。' },
+            { area: 'jp', name: '1/22 關西機場', coords: [34.4320, 135.2304], imgs: ['jp1.jpg'], text: '小可愛旅團日本之旅的起點⁽⁽٩(๑˃̶͈̀ ᗨ ˂̶͈́)۶⁾⁾' },
+            { area: 'jp', name: '1/23-24 環球影城', coords: [34.6654, 135.4323], imgs: ['jp2_1.jpg', 'jp2_2.jpg'], text: '瑪利歐和哈利波特的瘋狂世界(*´∀ ˋ*)' },
+            { area: 'jp', name: '1/25 嵐山和服', coords: [35.0094, 135.6667], imgs: ['jp3.jpg'], text: '和服初體驗，我們都超級卡哇伊呀٩(♡ε♡ )۶' },
+            { area: 'jp', name: '1/26 天橋立', coords: [35.5694, 135.1917], imgs: ['jp4_1.jpg', 'jp4_2.jpg'], text: '海之京都，站在絕景前(大雪中)的我們｡ﾟ(ﾟ´ω`ﾟ)ﾟ｡' },
+            { area: 'jp', name: '1/27 姬路城', coords: [34.8394, 134.6939], imgs: ['jp5.jpg'], text: '白鷺城下的漫步回憶(*´∀`)~♥' },
+            { area: 'jp', name: '1/28-29 大阪市區', coords: [34.6691, 135.5013], imgs: ['jp6_1.jpg', 'jp6_2.jpg', 'jp6_3.jpg'], text: '觀光客必去景點(？' },
+            { area: 'jp', name: '1/30 歸途', coords: [34.4320, 135.2304], imgs: ['jp7.jpg'], text: '為了下一次出發ε٩(๑> ₃ <)۶з' },
+
+            // === 釜山部分 (2026) ===
+            { area: 'busan', type: 'hotel', name: '🏨 MS Hotel Haeundae', coords: [35.1593, 129.1610], imgs: ['ms_hotel.jpg'], text: '那個趴在地上的是...？！云！' },
+            { area: 'busan', type: 'hotel', name: '🏨 LCT Residence', coords: [35.1601, 129.1691], imgs: ['lct_1.jpg', 'lct_2.jpg'], text: '壯觀的高樓海景(66樓啊！' },
+            { area: 'busan', name: '1/19 海邊行程', coords: [35.1587, 129.1604], imgs: ['kr1_1.jpg', 'kr1_2.jpg','kr1_3.jpg'], text: '膠囊列車跟遊艇，海邊的風都是浪漫的(♡˙︶˙♡)' },
+            { area: 'busan', name: '1/20 釜山經典', coords: [35.0975, 129.0105], imgs: ['kr2_1.jpg', 'kr2_2.jpg'], text: '從甘川文化村到松島纜車、釜山塔₍₍ ◝(　ﾟ∀ ﾟ )◟ ⁾⁾♪' },
+            { area: 'busan', name: '1/21 瘋狂一日', coords: [35.1950, 129.2270], imgs: ['kr3_1.jpg', 'kr3_2.jpg', 'kr3_3.jpg'], text: '龍宮寺、滑坡車、樂天世界與X the Sky(੭ु´ ᐜ `)੭ु⁾⁾' },
+            { area: 'busan', name: '1/22 白淺灘', coords: [35.0770, 129.0435], imgs: ['kr4_1.jpg', 'kr4_2.jpg', 'kr4_3.jpg'], text: '白淺灘海景咖啡廳，特別放鬆的一刻(=´ω`=)' },
+            { area: 'busan', name: '1/23 釜山市場', coords: [35.1000, 129.0300], imgs: ['kr5_1.jpg', 'kr5_2.jpg'], text: '最接地氣的平凡時光(●⁰౪⁰●)' },
+
+            // === 首爾部分 (2026) ===
+            { area: 'seoul', type: 'hotel', name: '🏨 金斯敦空中花園', coords: [37.5684, 127.0076], imgs: ['seoul_hotel.jpg'], text: '這地段，愛了！' },
+            { area: 'seoul', name: '1/23 樂天超市', coords: [37.5545, 126.9707], imgs: ['kr6_1.jpg', 'kr6_2.jpg'], text: '一到首爾就開始掃貨Σ(*ﾟдﾟﾉ)ﾉ' },
+            { area: 'seoul', name: '1/24 明洞', coords: [37.5635, 126.9810], imgs: ['kr7.jpg'], text: '明洞街頭，依然是買買買？！(*°ω°*ฅ)*' },
+            { area: 'seoul', name: '1/25 弘大', coords: [37.5565, 126.9235], imgs: ['kr8_1.jpg', 'kr8_2.jpg'], text: '是有口福的一天ヾ(*´∀ ˋ*)ﾉ' },
+            { area: 'seoul', name: '1/26 聖水洞', coords: [37.5445, 127.0557], imgs: ['kr9_1.jpg', 'kr9_2.jpg'], text: '每天都是幸運的一天(づ′▽`)づ' },
+            { area: 'seoul', name: '1/27 狎鷗亭', coords: [37.5270, 127.0360], imgs: ['kr10_1.jpg', 'kr10_2.jpg'], text: '走在時尚尖端(店員小哥好帥)ε٩(๑> ₃ <)۶з' },
+            { area: 'seoul', name: '1/28 景福宮', coords: [37.5796, 126.9770], imgs: ['kr11.jpg'], text: '姐就是最美的*｡٩(ˊωˋ*)و✧*｡' },
+            { area: 'seoul', name: '1/19、29 仁川機場', coords: [37.4602, 126.4407], imgs: ['kr12_1.jpg', 'kr12_2.jpg'], text: '帶著耍笨清單回家吧(ゝ∀･)' }
+        ];
+
+        let currentMarkers = [];
+        let activeLoc = null;
+        let imgIdx = 0;
+
+        window.changeImg = function(step) {
+            if (!activeLoc) return;
+            const imgEl = document.getElementById('p-img');
+            imgIdx = (imgIdx + step + activeLoc.imgs.length) % activeLoc.imgs.length;
+            imgEl.style.opacity = '0.3';
+            setTimeout(() => {
+                imgEl.src = activeLoc.imgs[imgIdx];
+                imgEl.style.opacity = '1';
+            }, 150);
+        };
+
+        function render(area) {
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+            const filtered = locations.filter(l => l.area === area);
+
+            filtered.forEach(loc => {
+                let marker;
+                if (loc.type === 'hotel') {
+                    const hotelIcon = L.divIcon({ className: 'hotel-marker', html: '🏨', iconSize: [30, 30] });
+                    marker = L.marker(loc.coords, { icon: hotelIcon }).addTo(map);
+                } else {
+                    marker = L.marker(loc.coords).addTo(map);
+                }
+
+                marker.on('click', () => { activeLoc = loc; imgIdx = 0; });
+
+                const hasMultiple = loc.imgs && loc.imgs.length > 1;
+                const popupHtml = `
+                    <div class="custom-popup">
+                        <h3>${loc.name}</h3>
+                        <p>${loc.text}</p>
+                        <div class="photo-container">
+                            ${hasMultiple ? '<button class="slide-btn prev" onclick="changeImg(-1)">⇠</button>' : ''}
+                            <img id="p-img" src="${loc.imgs[0]}" onerror="this.src='https://via.placeholder.com/500x400?text=琂：點這裡放相片'">
+                            ${hasMultiple ? '<button class="slide-btn next" onclick="changeImg(1)">⇢</button>' : ''}
+                        </div>
+                    </div>
+                `;
+                marker.bindPopup(popupHtml, { maxWidth: 300 });
+                currentMarkers.push(marker);
+            });
+
+            const mobile = window.innerWidth < 768;
+            if (area === 'jp') map.flyTo([34.8, 135.2], mobile ? 7.5 : 9);
+            else if (area === 'busan') map.flyTo([35.15, 129.1], mobile ? 11 : 12);
+            else if (area === 'seoul') map.flyTo([37.55, 126.98], mobile ? 11 : 12);
+        }
+
+        document.getElementById('btn-jp').onclick = () => render('jp');
+        document.getElementById('btn-busan').onclick = () => render('busan');
+        document.getElementById('btn-seoul').onclick = () => render('seoul');
+
+        window.onload = () => {
+            alert("✨ 彥蓁蓁生日快樂！來看看那些年我們一起打下的江山吧✨");
+            render('jp');
+        };
+
+        window.onresize = () => { map.invalidateSize(); };
+    </script>
+</body>
+</html>
